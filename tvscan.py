@@ -1,10 +1,11 @@
 """TradingView verisiyle tüm Borsa İstanbul taraması. Hem Streamlit paneli hem rapor kullanır."""
+import json
 import os
+import urllib.request
 from zoneinfo import ZoneInfo
 
 import numpy as np
 import pandas as pd
-from tradingview_screener import Column, Query
 
 TZ = ZoneInfo("Europe/Istanbul")
 LIMIT_PCT = 10.0
@@ -32,10 +33,41 @@ def read_list(path):
         return []
 
 
+SCAN_URL = "https://scanner.tradingview.com/turkey/scan"
+
+
+def _scan(limit=2000):
+    """TradingView tarayıcı uç noktasına doğrudan istek (ek paket gerekmez)."""
+    payload = {
+        "markets": ["turkey"],
+        "symbols": {"query": {"types": []}, "tickers": []},
+        "options": {"lang": "en"},
+        "columns": FIELDS,
+        "filter": [{"left": "exchange", "operation": "equal", "right": "BIST"}],
+        "range": [0, limit],
+    }
+    req = urllib.request.Request(
+        SCAN_URL, data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json", "User-Agent": "Mozilla/5.0",
+                 "Accept": "application/json", "Origin": "https://www.tradingview.com",
+                 "Referer": "https://www.tradingview.com/"})
+    last = None
+    for _ in range(3):
+        try:
+            with urllib.request.urlopen(req, timeout=30) as r:
+                body = json.loads(r.read().decode("utf-8"))
+            rows = [dict(zip(FIELDS, x["d"])) for x in body.get("data", [])]
+            if rows:
+                return pd.DataFrame(rows, columns=FIELDS)
+            last = RuntimeError("TradingView bos veri dondurdu")
+        except Exception as e:  # ag hatasi: tekrar dene
+            last = e
+    raise last
+
+
 def fetch_all():
     """Tüm BIST hisselerini tek istekte çeker (yaklaşık 15 dk gecikmeli)."""
-    _, df = (Query().set_markets("turkey").select(*FIELDS)
-             .where(Column("exchange") == "BIST").limit(2000).get_scanner_data())
+    df = _scan()
     if "type" in df.columns:
         stocks = df[df["type"] == "stock"]
         if len(stocks) >= 100:
