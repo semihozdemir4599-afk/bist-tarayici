@@ -1,4 +1,4 @@
-tradingview-screener
+tradingview-screener @ git+https://github.com/shner-elmo/TradingView-Screener.git
 pandas
 numpy
 reportlab
